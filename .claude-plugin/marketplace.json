@@ -1,0 +1,11 @@
+{
+  "name": "semak-cicd-test",
+  "owner": { "name": "azuan3794" },
+  "plugins": [
+    {
+      "name": "semak-cicd-test",
+      "source": "./",
+      "description": "Semak sama ada sesebuah repo ada CI/CD dan test (unit, integration, end-to-end, performance), dan cadangkan langkah seterusnya."
+    }
+  ]
+}
