@@ -95,9 +95,11 @@ E2E_DIRS = {"e2e", "end-to-end", "cypress", "playwright", "e2e-tests", "smoke", 
             "androidtest", "uitests", "maestro", ".maestro"}
 PERF_DIRS = {"perf", "bench", "benches", "benchmark", "benchmarks", "load-test", "load-tests",
              "loadtest", "loadtests", "k6"}
-INTEG_WORD = re.compile(r"(integration|integ)", re.I)
+# Perkataan penuh sahaja: "integer" bukan integration, "loader"/"workload"/"download" bukan load test.
+INTEG_WORD = re.compile(r"(?<![a-z])(integration|integ)(?![a-z])", re.I)
 E2E_WORD = re.compile(r"(e2e|end-to-end|smoke)", re.I)
-PERF_WORD = re.compile(r"(perf|performance|bench|benchmark|load)", re.I)
+PERF_WORD = re.compile(r"(?<![a-z])(perf|performance|bench|benchmark|loadtest|load[_\-]test)(?![a-z])", re.I)
+EXAMPLE_DIRS = {"examples", "example", "docs", "docs_src", "samples"}  # kod contoh, bukan test projek
 PERF_FILE = re.compile(r"^(\.?lighthouserc(\.[a-z]+)?|\.size-limit(\.[a-z]+)?|k6\.[a-z]+)$", re.I)
 UNIT_DEPS = re.compile(r"\b(vitest|jest|mocha|ava|jasmine|pytest|unittest|phpunit|rspec|junit|xunit|nunit)\b", re.I)
 INTEG_DEPS = re.compile(r"\b(supertest|testcontainers|msw|pact|TestClient|WebApplicationFactory)\b")
@@ -186,6 +188,8 @@ def scan(root):
             continue
         text = read(full)
         segs = {p.lower() for p in rel.split("/")[:-1]}
+        if is_code and segs & EXAMPLE_DIRS:
+            continue
         test_named = bool(UNIT_NAME.search(name))
         in_integ = bool(segs & INTEG_DIRS) or (test_named and bool(INTEG_WORD.search(name)))
         in_e2e = bool(segs & E2E_DIRS) or (test_named and bool(E2E_WORD.search(name))) or bool(E2E_NAME.search(name))

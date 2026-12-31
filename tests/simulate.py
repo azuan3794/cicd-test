@@ -478,6 +478,38 @@ sc("Komponen React bukan endpoint walau dalam folder api", {
     "src/App.tsx": 'export default function App() { useEffect(() => { router.get("/dashboard") }, []); return null }',
 }, kes=dict(login=BERSIH))
 
+# ───────────────────────── Pusingan 3: dari pakej open-source sebenar ─────────────────────────
+sc("Nama test mengandungi integer/loader/workload", {
+    "tests/test_integers.py": "def test_a(): pass", "tests/test_module_loading.py": "def test_a(): pass",
+    "tests/test_workload_identity.py": "def test_a(): pass", "tests/test_download.py": "def test_a(): pass",
+}, semak=dict(unit=ADA, integ=TIADA, perf=TIADA))
+
+sc("Folder examples dan docs bukan test projek", {
+    "examples/browser/read_only.py": "from playwright.sync_api import sync_playwright",
+    "docs_src/perf/demo.py": "x = 1", "lib/a.py": "x = 1",
+}, semak=dict(e2e=TIADA, perf=TIADA))
+
+sc("Endpoint contoh dalam docs tak dikira", {
+    "docs_src/tutorial/main.py": '@app.get("/items")\ndef items():\n    return []',
+    "examples/server.js": 'app.get("/x", (req, res) => res.send("ok"));',
+}, kes=dict(login=BERSIH))
+
+sc("Kod pustaka yang cuma mengisytiharkan dangerouslyAllowBrowser", {
+    "src/client.ts": "export interface Opts { dangerouslyAllowBrowser?: boolean }\n"
+                     "if (!options.dangerouslyAllowBrowser) throw new Error('OpenAI');\nconst u = 'https://api.openai.com/v1';",
+}, kes=dict(rahsia=BERSIH), strict=0)
+
+sc("Mesej ralat yang menyebut dangerouslyAllowBrowser: true", {
+    "src/client.js": 'throw new Error("Unsafe. Use new OpenAI({ apiKey, dangerouslyAllowBrowser: true }) only if you accept the risk.");',
+}, kes=dict(rahsia=BERSIH), strict=0)
+
+sc("Tetapan dangerouslyAllowBrowser sebenar tetap dikesan", {
+    "src/ai.ts": 'const c = new OpenAI({ apiKey: userKey, dangerouslyAllowBrowser: true });',
+}, kes=dict(rahsia=SEMAKLAH), strict=1)
+
+sc("Kunci ujian dalam folder t/", {"t/unit/security/keys.py": "K = '-----BEGIN " + "PRIVATE KEY-----'"},
+   kes=dict(rahsia=SEMAKLAH), strict=0)
+
 
 def statuses(report, keys):
     rows = [line.split("|") for line in report.splitlines() if line.startswith("| ") and not line.startswith("| Lapisan") and not line.startswith("| Lubang")]

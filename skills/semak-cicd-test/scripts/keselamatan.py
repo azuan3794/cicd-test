@@ -104,7 +104,11 @@ NESTED_ROUTE_DIR = re.compile(r"(^|/)(api|functions)/")
 CLIENT_DIRS = {"src", "lib", "client", "components", "utils"}
 REQUEST_HANDLER = re.compile(
     r"export\s+default\s+(?:async\s+)?function\s*\w*\s*\(\s*(?:req|request|event)\b|exports\.handler|export\s+const\s+handler\b")
-TEST_DIRS = {"test", "tests", "__tests__", "spec", "fixtures", "testdata", "mocks", "__mocks__", "examples"}
+EXAMPLE_DIRS = {"examples", "example", "docs", "docs_src", "samples"}
+TEST_DIRS = {"t", "test", "tests", "__tests__", "spec", "fixtures", "testdata", "mocks", "__mocks__", "examples"}
+BROWSER_KEY = re.compile(r"dangerouslyAllowBrowser[\"']?\s*:\s*true\b")
+# String panjang (mesej ralat, dokumentasi) dibuang sebelum mencari tetapan sebenar.
+LONG_STRING = re.compile(r""""(?:[^"\\\n]|\\.){40,4000}"|'(?:[^'\\\n]|\\.){40,4000}'""")
 TEST_FILE = re.compile(r"(\.(test|spec)\.[a-z]+$|^test_.+\.py$|_test\.(py|go|rb)$)")
 
 # --- 5. Had kadar
@@ -314,9 +318,10 @@ def scan(root, history=False):
             in_route_dir = bool(ROUTE_DIR.search(rel))
             if AI_CALL.search(text):
                 ai_files.append(rel)
-                if (AI_HOST.search(text) and ext in FRONT_EXT and not in_route_dir) or "dangerouslyAllowBrowser" in text:
+                if (AI_HOST.search(text) and ext in FRONT_EXT and not in_route_dir) or BROWSER_KEY.search(LONG_STRING.sub('""', code)):
                     out["ai_di_front_end"].append(rel)
-            if ext in CODE_EXT and not TEST_FILE.search(name):
+            example = EXAMPLE_DIRS & {p.lower() for p in rel.split("/")[:-1]}
+            if ext in CODE_EXT and not TEST_FILE.search(name) and not example:
                 if global_auth(code) or (name in GLOBAL_AUTH_FILES and AUTH.search(code)):
                     out["auth_global"].append(rel)
                 nested = (NESTED_ROUTE_DIR.search(rel) and not CLIENT_DIRS & set(rel.split("/")[:-1])
