@@ -290,7 +290,7 @@ def scan(root, history=False):
                     t = table(m.group(1))
                     if "." in t and not t.startswith("public."):
                         continue  # skema sistem (auth, storage, ...) bukan tanggungjawab app
-                    t = t.removeprefix("public.")
+                    t = t[7:] if t.startswith("public.") else t
                     if kind == "create":
                         tables.setdefault(t, f"{rel}:{line_of(sql, pos)}")
                     elif kind == "drop":
