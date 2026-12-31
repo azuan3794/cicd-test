@@ -50,7 +50,7 @@ DB_URL = re.compile(r"""\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|red
 DEV_HOST = re.compile(r"(?i)^(localhost|127\.0\.0\.1|0\.0\.0\.0|host(name)?|db|database|postgres|mysql|mongo|redis|.*\.local|example\.com)$")
 DEV_PASS = re.compile(r"(?i)(pass|postgres|secret|root|admin|example|changeme|\$|<|\{|\*\*|xxx)")
 GENERIC = re.compile(
-    r"""(?i)\b(?:api[_-]?key|secret|passwd|password|auth[_-]?token|access[_-]?token|private[_-]?key)\w*["']?"""
+    r"""(?i)(?:api[_-]?key|secret|passwd|password|auth[_-]?token|access[_-]?token|private[_-]?key)\w*["']?"""
     r"""\s*[:=]\s*["']([^"'\s]{20,})["']""")
 PLACEHOLDER = re.compile(r"(?i)(your|example|sample|dummy|placeholder|changeme|xxxx|0000|test|fake|mock|<|\$\{|\{\{|process\.env|import\.meta|os\.environ)")
 ENV_EXAMPLE = re.compile(r"(?i)(example|sample|template|dist|defaults?)")
