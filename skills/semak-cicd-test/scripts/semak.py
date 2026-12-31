@@ -35,7 +35,7 @@ DEPLOY_FILES = {"netlify.toml": "Netlify", "vercel.json": "Vercel", "render.yaml
                 "wrangler.toml": "Cloudflare"}
 CI_RUNS_TESTS = re.compile(
     r"\b(npm (run )?test|npm run (e2e|simulate|check)|yarn test|pnpm (run )?test|bun test|"
-    r"pytest|vitest|jest|mocha|playwright|cypress|go test|cargo test|phpunit|rspec|"
+    r"pytest|unittest|vitest|jest|mocha|playwright|cypress|go test|cargo test|phpunit|rspec|"
     r"gradlew? test|mvn (test|verify)|dotnet test|flutter test|tox|make (test|check)|"
     r"simulate\.(m?js|ts|py))\b", re.I)
 

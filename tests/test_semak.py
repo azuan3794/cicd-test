@@ -39,6 +39,10 @@ class TiadaSalahKesan(unittest.TestCase):
         self.assertEqual(len(r["ci"]), 1)
         self.assertEqual(r["ci_runs_tests"], [])
 
+    def test_ci_unittest_dikira_test(self):
+        r = scan({".github/workflows/ci.yml": "run: python3 -m unittest discover -s tests -v"})
+        self.assertEqual(r["ci_runs_tests"], [".github/workflows/ci.yml"])
+
     def test_repo_tanpa_kod(self):
         r = scan({"README.md": "# hi"})
         self.assertEqual(r["code_files"], 0)
