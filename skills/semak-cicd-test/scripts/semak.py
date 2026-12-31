@@ -7,6 +7,7 @@ Dapatan ialah heuristik (nama fail + kata kunci): sahkan dengan membuka bukti.
 import json
 import os
 import re
+import stat
 import sys
 
 SKIP_DIRS = {".git", "node_modules", "dist", "build", "out", "vendor", ".venv", "venv",
@@ -56,10 +57,16 @@ JVM_SKIP = re.compile(r"-DskipTests|-Dmaven\.test\.skip|-x\s+test\b|--exclude-ta
 INSTALLING = re.compile(r"\b(?:install|add|remove|uninstall|pip3?|create|init)\b|\bnpm\s+(?:i|ci)\b")
 
 
+MAX_LINE = 2000  # arahan sebenar pendek; had ini mengelakkan regex lambat pada baris gergasi
+
+
 def runs_tests(text):
     """Benar kalau mana-mana arahan dalam fail CI benar-benar menjalankan test (bukan sekadar memasang tool)."""
     for line in text.splitlines():
-        line = re.sub(r"\s#.*$", "", line)
+        line = line[:MAX_LINE]
+        if line.lstrip().startswith(("#", "//")):
+            continue  # komen
+        line = re.sub(r"(?<=\s)#.*$", "", line)
         if re.match(r"\s*-?\s*name\s*:", line):
             continue  # nama langkah, bukan arahan
         for cmd in re.split(r"&&|\|\||;|\|", line):
@@ -102,11 +109,25 @@ PERF_CODE = re.compile(r"""(["']k6(/[a-z]+)?["']|\blighthouse\b|@lhci|\bartiller
                        r"""\blocust\b|pytest[-_]benchmark|size-limit|\bbundlesize\b|\btesting\.B\b|\bcriterion\b)""", re.I)
 
 
+def readable(root, full):
+    """Fail biasa sahaja (bukan FIFO atau peranti), dan bukan pautan ke luar repo."""
+    try:
+        if os.path.islink(full):
+            top = os.path.realpath(root)
+            if os.path.commonpath([top, os.path.realpath(full)]) != top:
+                return False
+        return stat.S_ISREG(os.stat(full).st_mode)
+    except (OSError, ValueError):
+        return False
+
+
 def walk(root):
     for base, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for f in files:
             full = os.path.join(base, f)
+            if not readable(root, full):
+                continue
             yield os.path.relpath(full, root).replace(os.sep, "/"), full
 
 
@@ -114,7 +135,7 @@ def read(full):
     try:
         if os.path.getsize(full) > MAX_BYTES:
             return ""
-        with open(full, "r", encoding="utf-8", errors="ignore") as fh:
+        with open(full, "r", encoding="utf-8-sig", errors="ignore") as fh:
             return fh.read()
     except OSError:
         return ""

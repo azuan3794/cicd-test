@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 
@@ -65,9 +66,9 @@ USES_HOSTED_DB = re.compile(r"@supabase/supabase-js|supabase-py|\bfirebase\b|fir
 
 # --- 2. Storan
 PUBLIC_BUCKET = re.compile(
-    r"""create_?[Bb]ucket\([^)]*["']?public["']?\s*[:=]\s*[Tt]rue|["']public-read(?:-write)?["']|"""
+    r"""create_?[Bb]ucket\([^)]{0,500}["']?public["']?\s*[:=]\s*[Tt]rue|["']public-read(?:-write)?["']|"""
     r"""blockPublicAccess\s*:\s*false|BlockPublicAcls["']?\s*[:=]\s*[Ff]alse|["']allUsers["']""", re.S)
-SQL_BUCKET = re.compile(r"(?:insert\s+into|update)\s+storage\.buckets\b[^;]*\btrue\b", re.I | re.S)
+SQL_BUCKET = re.compile(r"(?:insert\s+into|update)\s+storage\.buckets\b[^;]{0,600}\btrue\b", re.I | re.S)
 
 # --- 3. Login
 ROUTE_DIR = re.compile(r"(^|/)(pages/api|app/api|server/api|netlify/functions|supabase/functions|edge-functions)/|^(api|functions)/")
@@ -76,13 +77,13 @@ HANDLER_IN_ROUTE_DIR = re.compile(
     r"export\s+(?:async\s+)?function\s+(?:GET|POST|PUT|PATCH|DELETE)\b|export\s+const\s+(?:GET|POST|PUT|PATCH|DELETE)\b")
 HANDLER_ANYWHERE = re.compile(
     # Pendaftaran route bermula di awal baris; `await api.get("/x")` di tengah baris ialah panggilan klien.
-    r"^\s*(?:app|router|server|api|fastify|routes?|r|e|g|mux|group|v1)\.(?:get|post|put|patch|delete|all|GET|POST|PUT|PATCH|DELETE)\(\s*[\"'`]/|"
+    r"^[ \t]*(?:app|router|server|api|fastify|routes?|r|e|g|mux|group|v1)\.(?:get|post|put|patch|delete|all|GET|POST|PUT|PATCH|DELETE)\(\s*[\"'`]/|"
     r"@(?:app|router|api|bp)\.(?:route|get|post|put|patch|delete)\(|"         # Flask, FastAPI
     r"\bHandleFunc\(\s*\"|"                                                   # Go net/http, gorilla
     r"\bRoute::(?:get|post|put|patch|delete|any|resource|apiResource)\(|"      # Laravel
     r"class\s+\w+\s*<\s*(?:ApplicationController|ActionController::\w+)|"      # Rails
-    r"^\s*[\"']use server[\"']|"                                               # Next.js server actions
-    r"export\s+default\s*\{[^}]*\basync\s+fetch\s*\(", re.M)                  # Cloudflare Workers
+    r"^[ \t]*[\"']use server[\"']|"                                               # Next.js server actions
+    r"export\s+default\s*\{[^}]{0,2000}\basync\s+fetch\s*\(", re.M)                  # Cloudflare Workers
 DJANGO_FILE = re.compile(r"^(views|api|viewsets)\w*\.py$")
 DROP_TABLE = re.compile(r"drop\s+table\s+(?:if\s+exists\s+)?([\w\".]+)", re.I)
 CLIENT_DB = re.compile(r"(?i)row\s+level\s+security|auth\.uid\(\)|storage\.buckets|create\s+policy")
@@ -90,7 +91,7 @@ DJANGO_VIEW = re.compile(r"def\s+\w+\(\s*(?:self\s*,\s*)?request\b|\((?:APIView|
 SVELTEKIT_SERVER = re.compile(r"^\+(?:page\.|layout\.)?server\.(?:ts|js)$")
 # Auth yang dipasang sekali untuk banyak route.
 GLOBAL_AUTH = re.compile(
-    r"DEFAULT_PERMISSION_CLASSES|LoginRequiredMiddleware|class\s+ApplicationController[\s\S]*?before_action\s+:authenticate")
+    r"DEFAULT_PERMISSION_CLASSES|LoginRequiredMiddleware|class\s+ApplicationController[\s\S]{0,2000}?before_action\s+:authenticate")
 USE_CALL = re.compile(r"\.[Uu]se\(([^\n]*)")
 AUTH_IDENT = re.compile(r"(?i)(auth|jwt|clerk|protect|guard|verify|ensure|loggedin)")
 NOT_MIDDLEWARE = re.compile(r"(?i)(router|routes?|controller|handlers?)$")
@@ -98,6 +99,11 @@ GLOBAL_AUTH_FILES = {"middleware.ts", "middleware.js", "_middleware.ts", "_middl
 AUTH = re.compile(
     r"(?i)(auth|session|getUser|currentUser|jwt|bearer|verify|login_required|permission|requireUser|"
     r"clerk|passport|cookie|signature|api[_-]?key|Depends\()")
+# Folder api/ di mana-mana (cth. apps/web/api), tapi bukan kod klien dalam src/ atau lib/.
+NESTED_ROUTE_DIR = re.compile(r"(^|/)(api|functions)/")
+CLIENT_DIRS = {"src", "lib", "client", "components", "utils"}
+REQUEST_HANDLER = re.compile(
+    r"export\s+default\s+(?:async\s+)?function\s*\w*\s*\(\s*(?:req|request|event)\b|exports\.handler|export\s+const\s+handler\b")
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "fixtures", "testdata", "mocks", "__mocks__", "examples"}
 TEST_FILE = re.compile(r"(\.(test|spec)\.[a-z]+$|^test_.+\.py$|_test\.(py|go|rb)$)")
 
@@ -139,6 +145,15 @@ def line_of(text, pos):
     return text.count("\n", 0, pos) + 1
 
 
+def code_only(text, ext):
+    """Buang komen penuh supaya "TODO: tambah auth" tak dikira sebagai auth.
+    Hanya komen yang bermula di awal baris atau selepas ruang: URL dan corak dalam string kekal."""
+    if ext in (".py", ".rb"):
+        return re.sub(r"(?m)^[ \t]*#.*$", "", text)
+    text = re.sub(r"(?ms)^[ \t]*/\*.{0,4000}?\*/", lambda m: "\n" * m.group(0).count("\n"), text)
+    return re.sub(r"(?m)(^|(?<=[ \t]))//.*$", "", text)
+
+
 def strip_sql_comments(text):
     """Buang komen SQL tetapi kekalkan bilangan baris."""
     text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
@@ -173,17 +188,24 @@ def find_secrets(text):
     return hits
 
 
-def read_text(full):
+def read_text(full, root=None):
     try:
-        if os.path.getsize(full) > MAX_BYTES:
+        info = os.stat(full)
+        if not stat.S_ISREG(info.st_mode):  # FIFO, peranti: membacanya boleh tergantung atau habiskan memori
+            return None
+        if root and os.path.islink(full):
+            top = os.path.realpath(root)
+            if os.path.commonpath([top, os.path.realpath(full)]) != top:
+                return None  # pautan ke luar repo
+        if info.st_size > MAX_BYTES:
             return None
         with open(full, "rb") as fh:
             data = fh.read()
-    except OSError:
+    except (OSError, ValueError):
         return None
     if b"\0" in data[:8192]:
         return None
-    return data.decode("utf-8", errors="ignore")
+    return data.decode("utf-8-sig", errors="ignore")
 
 
 def git(root, *args, timeout=60):
@@ -196,7 +218,7 @@ def git(root, *args, timeout=60):
 
 def scan_history(root):
     """Kunci (corak pasti sahaja) yang pernah ditambah dalam mana-mana commit."""
-    log = git(root, "log", "--all", "-p", "--no-color", "--unified=0", "--format=commit %h", timeout=120)
+    log = git(root, "-c", "core.quotepath=false", "log", "--all", "-p", "--no-color", "--unified=0", "--format=commit %h", timeout=120)
     if log is None:
         return None
     found, commit, path = [], "?", "?"
@@ -220,8 +242,8 @@ def scan(root, history=False):
            "endpoint": 0, "auth_global": [], "ai_tanpa_had": [], "ai_di_front_end": [], "ada_sql": False,
            "ada_rules": False, "db_hos": False, "rls_berkaitan": False, "tempatan_diabaikan": 0}
     tables, secured, ai_files, has_limit = {}, set(), [], False
-    listed = git(root, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory")
-    ignored = listed.splitlines() if listed else []  # di-gitignore: memang tempat rahsia tempatan
+    listed = git(root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+    ignored = [p for p in listed.split("\0") if p] if listed else []  # di-gitignore: memang tempat rahsia tempatan
     ignored_dirs = tuple(p for p in ignored if p.endswith("/"))
     local_only = set(ignored)
     for base, dirs, files in os.walk(root):
@@ -230,7 +252,7 @@ def scan(root, history=False):
             full = os.path.join(base, name)
             if name in SKIP_FILES or os.path.dirname(os.path.realpath(full)) == HERE:
                 continue
-            text = read_text(full)
+            text = read_text(full, root)
             if not text:
                 continue
             rel = os.path.relpath(full, root).replace(os.sep, "/")
@@ -286,7 +308,8 @@ def scan(root, history=False):
                 out["storan_awam"] += [f"{rel}:{line_of(text, m.start())}" for m in PUBLIC_BUCKET.finditer(text)]
             if ext not in CODE_EXT and ext != ".html":
                 continue
-            if RATE_LIMIT.search(text):
+            code = code_only(text, ext)
+            if RATE_LIMIT.search(code):
                 has_limit = True
             in_route_dir = bool(ROUTE_DIR.search(rel))
             if AI_CALL.search(text):
@@ -294,23 +317,25 @@ def scan(root, history=False):
                 if (AI_HOST.search(text) and ext in FRONT_EXT and not in_route_dir) or "dangerouslyAllowBrowser" in text:
                     out["ai_di_front_end"].append(rel)
             if ext in CODE_EXT and not TEST_FILE.search(name):
-                if global_auth(text) or (name in GLOBAL_AUTH_FILES and AUTH.search(text)):
+                if global_auth(code) or (name in GLOBAL_AUTH_FILES and AUTH.search(code)):
                     out["auth_global"].append(rel)
-                is_endpoint = ((in_route_dir and HANDLER_IN_ROUTE_DIR.search(text)) or HANDLER_ANYWHERE.search(text)
-                               or (SVELTEKIT_SERVER.match(name) and "export" in text)
-                               or (ext == ".py" and (DJANGO_FILE.match(name) or "/views/" in rel) and DJANGO_VIEW.search(text)))
+                nested = (NESTED_ROUTE_DIR.search(rel) and not CLIENT_DIRS & set(rel.split("/")[:-1])
+                          and REQUEST_HANDLER.search(code))
+                is_endpoint = ((in_route_dir and HANDLER_IN_ROUTE_DIR.search(code)) or HANDLER_ANYWHERE.search(code) or nested
+                               or (SVELTEKIT_SERVER.match(name) and "export" in code)
+                               or (ext == ".py" and (DJANGO_FILE.match(name) or "/views/" in rel) and DJANGO_VIEW.search(code)))
                 if is_endpoint and (ext not in FRONT_EXT or in_route_dir):
                     out["endpoint"] += 1
-                    if not AUTH.search(text):
+                    if not AUTH.search(code):
                         out["endpoint_tanpa_auth"].append(rel)
     out["polisi_terbuka"] = list(dict.fromkeys(out["polisi_terbuka"]))
     out["storan_awam"] = list(dict.fromkeys(out["storan_awam"]))
     out["tanpa_rls"] = [f"{where} (jadual {t})" for t, where in tables.items() if t not in secured]
     out["ai_tanpa_had"] = [] if has_limit else ai_files
-    tracked = git(root, "ls-files")
+    tracked = git(root, "ls-files", "-z")
     if tracked:
-        out["env_dijejak"] = [p for p in tracked.splitlines()
-                              if re.match(r"^\.env(\..+)?$", os.path.basename(p)) and not ENV_EXAMPLE.search(os.path.basename(p))]
+        out["env_dijejak"] = [p for p in tracked.split("\0")
+                              if p and re.match(r"^\.env(\..+)?$", os.path.basename(p)) and not ENV_EXAMPLE.search(os.path.basename(p))]
     if history:
         hist = scan_history(root)
         out["sejarah_diimbas"] = hist is not None
