@@ -43,6 +43,17 @@ class TiadaSalahKesan(unittest.TestCase):
         r = scan({".github/workflows/ci.yml": "run: python3 -m unittest discover -s tests -v"})
         self.assertEqual(r["ci_runs_tests"], [".github/workflows/ci.yml"])
 
+    def test_workflow_manual_sahaja_ialah_separa(self):
+        r = scan({".github/workflows/t.yml": "on:\n  workflow_dispatch:\n  schedule:\n    - cron: '0 0 * * *'\njobs:\n  t:\n    steps:\n      - name: push image\n        run: npm test\n"})
+        self.assertEqual(r["ci_runs_tests"], [])
+        self.assertEqual(r["ci_manual_only"], [".github/workflows/t.yml"])
+        self.assertIn("| CI/CD pipeline | Separa |", semak.report(r))
+
+    def test_bentuk_pencetus_push(self):
+        for on in ("on: push", "on: [push, pull_request]", "'on':\n  pull_request:\n    branches: [main]", "on:\n  workflow_call:"):
+            r = scan({".github/workflows/t.yml": on + "\njobs:\n  t:\n    steps:\n      - run: pytest\n"})
+            self.assertEqual(r["ci_runs_tests"], [".github/workflows/t.yml"], on)
+
     def test_repo_tanpa_kod(self):
         r = scan({"README.md": "# hi"})
         self.assertEqual(r["code_files"], 0)

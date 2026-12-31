@@ -66,6 +66,7 @@ jadual lima lapisan:
 | Performance test | … | … |
 
 Guna "Separa" bila sesuatu wujud tapi tak lengkap, contohnya CI yang tak jalankan test,
+CI yang cuma jalan secara manual atau berjadual, CI yang belum sampai ke branch utama,
 atau test yang cuma jalan secara manual.
 
 Selepas jadual: apa yang dah bagus, jurang paling berisiko, dan langkah seterusnya ikut
@@ -84,18 +85,30 @@ Tawarkan untuk buat langkah pertama, tapi jangan ubah repo sebelum user setuju.
 Test yang lulus tak bermaksud app selamat. Jalankan juga:
 
 ```bash
-python3 <folder skill ni>/scripts/keselamatan.py <path repo>
+python3 <folder skill ni>/scripts/keselamatan.py <path repo> --sejarah
 ```
 
-Kemudian sahkan setiap satu, termasuk yang "Tiada tanda":
+`--sejarah` turut mengimbas sejarah git: kunci yang dah dibuang dari fail masih boleh dibaca di situ.
+`--strict` keluar dengan kod 1 bila ada dapatan pasti, untuk dipasang dalam CI. `--json` untuk output berstruktur.
+Pengimbas hanya mencetak fail dan baris, tak pernah nilai kunci.
 
-1. **Database terbuka.** Row-level security (RLS) hidup pada setiap jadual, dan polisi hadkan baris kepada pemiliknya. `using (true)` pada data peribadi sama seperti tiada RLS.
+Baca statusnya begini:
+
+- **Perlu semak** – ada bukti. Buka fail tu dan sahkan sebelum melapor.
+- **Semak manual** – pengimbas nampak app guna benda ni tapi tak boleh menilainya dari repo.
+- **Tiada tanda** – tiada bukti dijumpai. Ini bukan bukti selamat.
+
+Kemudian sahkan kelima-limanya sendiri, termasuk yang "Tiada tanda":
+
+1. **Database terbuka.** Row-level security (RLS) hidup pada setiap jadual, dan polisi hadkan baris kepada pemiliknya. `using (true)` pada data peribadi sama seperti tiada RLS. Untuk Firebase, tiada `allow ...: if true` pada data pengguna.
 2. **Storan fail awam.** Bucket fail pengguna mesti private; beri pautan bertandatangan yang tamat tempoh.
-3. **Login boleh dilangkau.** Semakan di browser sahaja boleh dipintas. Buka setiap endpoint atau server function dan pastikan sesi serta pemilikan data disemak di server pada setiap request.
-4. **Kunci rahsia terdedah.** Apa-apa dalam front end boleh disalin. Rahsia hanya di server. Kalau kunci pernah masuk repo, **tukar (rotate) kunci tu**; buang dari kod tak cukup.
+3. **Login boleh dilangkau.** Semakan di browser sahaja boleh dipintas. Buka setiap endpoint atau server function dan pastikan sesi serta pemilikan data disemak di server pada setiap request. Pengimbas cuma cari kata kunci auth: endpoint yang ada kata kunci tu masih boleh salah, dan endpoint yang tiada mungkin dilindungi middleware atau memang awam (webhook, health check).
+4. **Kunci rahsia terdedah.** Apa-apa dalam front end boleh disalin. Rahsia hanya di server. Kalau kunci pernah masuk repo atau sejarah git, **tukar (rotate) kunci tu**; buang dari kod tak cukup. "Mungkin rahsia" dan kunci dalam folder test selalunya data contoh, tapi tengok dulu.
 5. **Tiada had kadar.** Hadkan request setiap pengguna (dan IP) pada endpoint mahal seperti AI, serta tetapkan had perbelanjaan di akaun penyedia.
 
 RLS, bucket dan had perbelanjaan selalunya ditetapkan di dashboard, bukan dalam repo. Kalau tak boleh disahkan dari repo, cakap begitu dan minta user semak. Kalau app tak ada database, login atau upload, tandakan "Tak berkaitan". Jangan sekali-kali cetak nilai rahsia; sebut fail dan baris sahaja. Jangan uji endpoint production tanpa kebenaran user.
+
+Laporkan sebagai jadual kedua selepas jadual lima lapisan test, dengan lajur Lubang, Status dan Bukti.
 
 ## Nota
 

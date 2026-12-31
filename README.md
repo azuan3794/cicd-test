@@ -33,7 +33,13 @@ python3 skills/semak-cicd-test/scripts/semak.py /path/ke/repo --json
 ```
 
 ```bash
-python3 skills/semak-cicd-test/scripts/keselamatan.py /path/ke/repo
+python3 skills/semak-cicd-test/scripts/keselamatan.py /path/ke/repo --sejarah
+```
+
+Untuk menggagalkan CI bila ada kunci terdedah atau dapatan pasti lain, tambah `--strict`:
+
+```bash
+python3 skills/semak-cicd-test/scripts/keselamatan.py . --sejarah --strict
 ```
 
 Pengimbas baca fail sahaja. Dapatannya heuristik (nama fail dan kata kunci), jadi buka bukti yang disenaraikan untuk sahkan.

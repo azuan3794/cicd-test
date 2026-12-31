@@ -80,13 +80,21 @@ def read(full):
         return ""
 
 
+def gh_auto_trigger(text):
+    """Benar kalau workflow GitHub Actions jalan sendiri pada push/PR (bukan manual atau berjadual sahaja)."""
+    m = re.search(r"^[\"']?on[\"']?\s*:(.*?)(?=^[^\s#]|\Z)", text, re.M | re.S)
+    if not m:
+        return True  # tiada blok `on:` yang boleh dibaca: jangan teka
+    return bool(re.search(r"\b(push|pull_request|pull_request_target|merge_group|workflow_call)\b", m.group(1)))
+
+
 def add(bucket, item, cap=8):
     if item not in bucket and len(bucket) < cap:
         bucket.append(item)
 
 
 def scan(root):
-    ci, ci_tests, deploy = [], [], []
+    ci, ci_tests, ci_manual, deploy = [], [], [], []
     ev = {"unit": [], "integration": [], "e2e": [], "perf": []}
     code_files = 0
     for rel, full in walk(root):
@@ -101,8 +109,10 @@ def scan(root):
             if pat.match(rel):
                 is_ci = True
                 add(ci, f"{rel} ({label})")
-                if CI_RUNS_TESTS.search(read(full)):
-                    add(ci_tests, rel)
+                text = read(full)
+                if CI_RUNS_TESTS.search(text):
+                    auto = label != "GitHub Actions" or gh_auto_trigger(text)
+                    add(ci_tests if auto else ci_manual, rel)
         if rel in DEPLOY_FILES:
             add(deploy, f"{rel} ({DEPLOY_FILES[rel]})")
         if is_ci:
@@ -133,7 +143,7 @@ def scan(root):
                 m = pat.search(text)
                 if m:
                     add(ev[key], f"{rel} (sebut {m.group(0).strip(chr(34) + chr(39))})")
-    return {"ci": ci, "ci_runs_tests": ci_tests, "deploy": deploy, "code_files": code_files, **ev}
+    return {"ci": ci, "ci_runs_tests": ci_tests, "ci_manual_only": ci_manual, "deploy": deploy, "code_files": code_files, **ev}
 
 
 def status(found, partial=False):
@@ -147,6 +157,9 @@ def report(r):
         if r["deploy"]:
             note += "; auto-deploy tanpa test: " + ", ".join(r["deploy"])
         rows.append(("CI/CD pipeline", "Tak ada", note))
+    elif not r["ci_runs_tests"] and r["ci_manual_only"]:
+        rows.append(("CI/CD pipeline", "Separa", "jalankan test tapi bukan pada push/PR (manual atau berjadual sahaja): "
+                     + ", ".join(r["ci_manual_only"])))
     elif not r["ci_runs_tests"]:
         rows.append(("CI/CD pipeline", "Separa", "pipeline wujud tapi tak nampak arahan test: " + ", ".join(r["ci"])))
     else:
@@ -171,10 +184,14 @@ def report(r):
 
 
 def main():
+    unknown = {a for a in sys.argv[1:] if a.startswith("--")} - {"--json"}
+    if unknown:
+        sys.exit(f"Flag tak dikenali: {', '.join(sorted(unknown))}. Guna --json.")
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     root = os.path.abspath(args[0] if args else ".")
     if not os.path.isdir(root):
-        sys.exit(f"Bukan folder: {root}")
+        print(f"Bukan folder: {root}", file=sys.stderr)
+        sys.exit(2)
     r = scan(root)
     print(json.dumps(r, indent=2, ensure_ascii=False) if "--json" in sys.argv else report(r))
 
