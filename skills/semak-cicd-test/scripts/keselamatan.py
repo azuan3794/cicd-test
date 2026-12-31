@@ -43,7 +43,11 @@ SECRETS = [(label, re.compile(pat)) for label, pat in [
 JWT = re.compile(r"\beyJ[A-Za-z0-9_\-]{8,}\.(eyJ[A-Za-z0-9_\-]{8,})\.[A-Za-z0-9_\-]{8,}")
 EXPOSED_ENV = re.compile(
     r"\b(?:VITE|NEXT_PUBLIC|REACT_APP|PUBLIC|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY)_[A-Z0-9_]*"
-    r"(?:SECRET|SERVICE_ROLE|PRIVATE_KEY|PASSWORD)[A-Z0-9_]*")
+    r"(?:SECRET|SERVICE_ROLE|PRIVATE_KEY|PASSWORD|OPENAI|ANTHROPIC|CLAUDE|GEMINI|GROQ|MISTRAL|DEEPSEEK|OPENROUTER|"
+    r"REPLICATE|ELEVENLABS|RESEND|SENDGRID|TWILIO|DATABASE_URL|JWT)[A-Z0-9_]*")
+DB_URL = re.compile(r"""\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?)://([^:\s/"'@]+):([^@\s"']{6,})@([^\s/"':?]+)""")
+DEV_HOST = re.compile(r"(?i)^(localhost|127\.0\.0\.1|0\.0\.0\.0|host(name)?|db|database|postgres|mysql|mongo|redis|.*\.local|example\.com)$")
+DEV_PASS = re.compile(r"(?i)(pass|postgres|secret|root|admin|example|changeme|\$|<|\{|\*\*|xxx)")
 GENERIC = re.compile(
     r"""(?i)\b(?:api[_-]?key|secret|passwd|password|auth[_-]?token|access[_-]?token|private[_-]?key)\w*["']?"""
     r"""\s*[:=]\s*["']([^"'\s]{20,})["']""")
@@ -52,16 +56,17 @@ ENV_EXAMPLE = re.compile(r"(?i)(example|sample|template|dist|defaults?)")
 
 # --- 1. Database
 CREATE_TABLE = re.compile(r"create\s+table\s+(?:if\s+not\s+exists\s+)?([\w\".]+)", re.I)
-ENABLE_RLS = re.compile(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w\".]+)\s+enable\s+row\s+level\s+security", re.I)
+RLS = re.compile(r"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([\w\".]+)\s+(enable|disable)\s+row\s+level\s+security", re.I)
 SQL_OPEN = re.compile(r"(?:using|with\s+check)\s*\(\s*true\s*\)", re.I)
-RULES_OPEN = re.compile(r"allow\s+[\w, ]+:\s*if\s+true\b", re.I)
+# Firebase rules: `if true`, tiada syarat langsung, atau "test mode" yang cuma bergantung pada tarikh.
+RULES_OPEN = re.compile(r"allow\s+[\w, ]+(?::\s*if\s+true\b|:\s*if\s+request\.time\s*<|\s*;)", re.I)
 RTDB_OPEN = re.compile(r"""["']\.(?:read|write)["']\s*:\s*(?:true|["']true["'])""")
 USES_HOSTED_DB = re.compile(r"@supabase/supabase-js|supabase-py|\bfirebase\b|firebase-admin|\bconvex\b|pocketbase", re.I)
 
 # --- 2. Storan
 PUBLIC_BUCKET = re.compile(
     r"""create_?[Bb]ucket\([^)]*["']?public["']?\s*[:=]\s*[Tt]rue|["']public-read(?:-write)?["']|"""
-    r"""blockPublicAccess\s*:\s*false|BlockPublicAcls["']?\s*[:=]\s*[Ff]alse""", re.S)
+    r"""blockPublicAccess\s*:\s*false|BlockPublicAcls["']?\s*[:=]\s*[Ff]alse|["']allUsers["']""", re.S)
 SQL_BUCKET = re.compile(r"(?:insert\s+into|update)\s+storage\.buckets\b[^;]*\btrue\b", re.I | re.S)
 
 # --- 3. Login
@@ -70,8 +75,26 @@ HANDLER_IN_ROUTE_DIR = re.compile(
     r"export\s+default\b|exports\.handler|export\s+const\s+handler|Deno\.serve|"
     r"export\s+(?:async\s+)?function\s+(?:GET|POST|PUT|PATCH|DELETE)\b|export\s+const\s+(?:GET|POST|PUT|PATCH|DELETE)\b")
 HANDLER_ANYWHERE = re.compile(
-    r"\b(?:app|router|server|api)\.(?:get|post|put|patch|delete|all)\(\s*[\"'`]/|"
-    r"@(?:app|router|api|bp)\.(?:route|get|post|put|patch|delete)\(")
+    # Pendaftaran route bermula di awal baris; `await api.get("/x")` di tengah baris ialah panggilan klien.
+    r"^\s*(?:app|router|server|api|fastify|routes?|r|e|g|mux|group|v1)\.(?:get|post|put|patch|delete|all|GET|POST|PUT|PATCH|DELETE)\(\s*[\"'`]/|"
+    r"@(?:app|router|api|bp)\.(?:route|get|post|put|patch|delete)\(|"         # Flask, FastAPI
+    r"\bHandleFunc\(\s*\"|"                                                   # Go net/http, gorilla
+    r"\bRoute::(?:get|post|put|patch|delete|any|resource|apiResource)\(|"      # Laravel
+    r"class\s+\w+\s*<\s*(?:ApplicationController|ActionController::\w+)|"      # Rails
+    r"^\s*[\"']use server[\"']|"                                               # Next.js server actions
+    r"export\s+default\s*\{[^}]*\basync\s+fetch\s*\(", re.M)                  # Cloudflare Workers
+DJANGO_FILE = re.compile(r"^(views|api|viewsets)\w*\.py$")
+DROP_TABLE = re.compile(r"drop\s+table\s+(?:if\s+exists\s+)?([\w\".]+)", re.I)
+CLIENT_DB = re.compile(r"(?i)row\s+level\s+security|auth\.uid\(\)|storage\.buckets|create\s+policy")
+DJANGO_VIEW = re.compile(r"def\s+\w+\(\s*(?:self\s*,\s*)?request\b|\((?:APIView|ViewSet|ModelViewSet|View)\)")
+SVELTEKIT_SERVER = re.compile(r"^\+(?:page\.|layout\.)?server\.(?:ts|js)$")
+# Auth yang dipasang sekali untuk banyak route.
+GLOBAL_AUTH = re.compile(
+    r"DEFAULT_PERMISSION_CLASSES|LoginRequiredMiddleware|class\s+ApplicationController[\s\S]*?before_action\s+:authenticate")
+USE_CALL = re.compile(r"\.[Uu]se\(([^\n]*)")
+AUTH_IDENT = re.compile(r"(?i)(auth|jwt|clerk|protect|guard|verify|ensure|loggedin)")
+NOT_MIDDLEWARE = re.compile(r"(?i)(router|routes?|controller|handlers?)$")
+GLOBAL_AUTH_FILES = {"middleware.ts", "middleware.js", "_middleware.ts", "_middleware.js", "hooks.server.ts", "hooks.server.js"}
 AUTH = re.compile(
     r"(?i)(auth|session|getUser|currentUser|jwt|bearer|verify|login_required|permission|requireUser|"
     r"clerk|passport|cookie|signature|api[_-]?key|Depends\()")
@@ -83,10 +106,25 @@ AI_CALL = re.compile(
     r"api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.elevenlabs\.io|api\.replicate\.com|"
     r"new\s+(?:OpenAI|Anthropic|GoogleGenerativeAI|GoogleGenAI)\(|\b(?:OpenAI|Anthropic|AsyncOpenAI|AsyncAnthropic)\(|"
     r"chat\.completions\.create|\bmessages\.create\(|generateContent\(|"
-    r"""from\s+["'](?:openai|@anthropic-ai/sdk|@google/generative-ai|@google/genai|ai)["']""")
+    r"""from\s+["'](?:openai|@anthropic-ai/sdk|@google/generative-ai|@google/genai|ai)["']|@ai-sdk/|"""
+    r"\bChat(?:OpenAI|Anthropic|GoogleGenerativeAI|Groq|Mistral|Bedrock)\(|\blangchain|\blitellm\b|\bstreamText\(|\bgenerateText\(|"
+    r"openrouter\.ai|api\.groq\.com|api\.mistral\.ai|api\.x\.ai|api\.deepseek\.com|bedrock-runtime|GenerativeModel\(|genai\.Client\(")
 AI_HOST = re.compile(r"api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.elevenlabs\.io|api\.replicate\.com")
-RATE_LIMIT = re.compile(r"(?i)(rate[_\-. ]?limit|express-rate-limit|@upstash/ratelimit|slowapi|flask[_-]limiter|"
+RATE_LIMIT = re.compile(r"(?i)(rate[_-]?limit|express-rate-limit|@upstash/ratelimit|slowapi|flask[_-]limiter|"
                         r"rack[:_-]attack|limiter\.(?:limit|check)|too many requests|\b429\b)")
+
+
+def global_auth(text):
+    """Benar kalau ada middleware auth dipasang dengan .use(...). Session, passport.initialize dan
+    router bernama authRouter tidak dikira: ia tak menghalang sesiapa."""
+    if GLOBAL_AUTH.search(text):
+        return True
+    for m in USE_CALL.finditer(text):
+        args = re.sub(r"""(["'`]).*?\1""", "", m.group(1))
+        for ident in re.findall(r"[A-Za-z_]\w*", args):
+            if AUTH_IDENT.search(ident) and not NOT_MIDDLEWARE.search(ident):
+                return True
+    return False
 
 
 def table(name):
@@ -118,6 +156,9 @@ def find_secrets(text):
         hits += [(m.start(), label, True) for m in pat.finditer(text)]
     hits += [(m.start(), "Supabase service_role key", True) for m in JWT.finditer(text) if service_role_jwt(m.group(1))]
     hits += [(m.start(), f"rahsia dengan awalan awam {m.group(0)}", True) for m in EXPOSED_ENV.finditer(text)]
+    for m in DB_URL.finditer(text):
+        if not (DEV_HOST.search(m.group(3)) or DEV_PASS.search(m.group(2)) or PLACEHOLDER.search(m.group(1))):
+            hits.append((m.start(), "URL database dengan kata laluan", True))
     sure_lines = {line_of(text, pos) for pos, _, _ in hits}
     for m in GENERIC.finditer(text):
         value = m.group(1)
@@ -171,8 +212,13 @@ def scan_history(root):
 def scan(root, history=False):
     out = {"rahsia": [], "mungkin_rahsia": [], "env_dijejak": [], "sejarah": [], "sejarah_diimbas": False,
            "tanpa_rls": [], "polisi_terbuka": [], "storan_awam": [], "endpoint_tanpa_auth": [],
-           "endpoint": 0, "ai_tanpa_had": [], "ai_di_front_end": [], "ada_sql": False, "db_hos": False}
+           "endpoint": 0, "auth_global": [], "ai_tanpa_had": [], "ai_di_front_end": [], "ada_sql": False,
+           "ada_rules": False, "db_hos": False, "rls_berkaitan": False, "tempatan_diabaikan": 0}
     tables, secured, ai_files, has_limit = {}, set(), [], False
+    listed = git(root, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory")
+    ignored = listed.splitlines() if listed else []  # di-gitignore: memang tempat rahsia tempatan
+    ignored_dirs = tuple(p for p in ignored if p.endswith("/"))
+    local_only = set(ignored)
     for base, dirs, files in os.walk(root):
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
         for name in sorted(files):
@@ -185,7 +231,11 @@ def scan(root, history=False):
             rel = os.path.relpath(full, root).replace(os.sep, "/")
             ext = os.path.splitext(name)[1].lower()
             in_test = bool(TEST_DIRS & {p.lower() for p in rel.split("/")[:-1]}) or bool(TEST_FILE.search(name))
-            for pos, label, sure in find_secrets(text):
+            found = find_secrets(text)
+            if rel in local_only or rel.startswith(ignored_dirs or ("\0",)):
+                out["tempatan_diabaikan"] += bool(found)
+                found = []
+            for pos, label, sure in found:
                 item = f"{rel}:{line_of(text, pos)} ({label})"
                 if sure and in_test:  # biasanya data ujian, tapi tetap perlu dilihat
                     sure, item = False, item[:-1] + "; dalam fail test, mungkin data ujian)"
@@ -199,17 +249,33 @@ def scan(root, history=False):
             if ext == ".sql":
                 out["ada_sql"] = True
                 sql = strip_sql_comments(text)
-                for m in CREATE_TABLE.finditer(sql):
+                if CLIENT_DB.search(sql) or "supabase/" in rel:
+                    out["rls_berkaitan"] = True
+                # Ikut turutan penyataan: `disable` membatalkan `enable`, `drop` membuang jadual.
+                events = [(m.start(), "create", m) for m in CREATE_TABLE.finditer(sql)]
+                events += [(m.start(), "drop", m) for m in DROP_TABLE.finditer(sql)]
+                events += [(m.start(), "rls", m) for m in RLS.finditer(sql)]
+                for pos, kind, m in sorted(events, key=lambda e: e[0]):
                     t = table(m.group(1))
                     if "." in t and not t.startswith("public."):
                         continue  # skema sistem (auth, storage, ...) bukan tanggungjawab app
-                    tables.setdefault(t.removeprefix("public."), f"{rel}:{line_of(sql, m.start())}")
-                secured.update(table(m.group(1)).removeprefix("public.") for m in ENABLE_RLS.finditer(sql))
+                    t = t.removeprefix("public.")
+                    if kind == "create":
+                        tables.setdefault(t, f"{rel}:{line_of(sql, pos)}")
+                    elif kind == "drop":
+                        tables.pop(t, None)
+                    elif m.group(2).lower() == "enable":
+                        secured.add(t)
+                    else:
+                        secured.discard(t)
                 out["polisi_terbuka"] += [f"{rel}:{line_of(sql, m.start())} (using true)" for m in SQL_OPEN.finditer(sql)]
                 out["storan_awam"] += [f"{rel}:{line_of(sql, m.start())}" for m in SQL_BUCKET.finditer(sql)]
             if ext == ".rules":
-                out["polisi_terbuka"] += [f"{rel}:{line_of(text, m.start())} (if true)" for m in RULES_OPEN.finditer(text)]
+                out["ada_rules"] = True
+                bucket = "storan_awam" if name.startswith("storage") else "polisi_terbuka"
+                out[bucket] += [f"{rel}:{line_of(text, m.start())} (peraturan terbuka)" for m in RULES_OPEN.finditer(text)]
             if name.endswith(".rules.json"):
+                out["ada_rules"] = True
                 out["polisi_terbuka"] += [f"{rel}:{line_of(text, m.start())} (terbuka)" for m in RTDB_OPEN.finditer(text)]
             if ext in CODE_EXT or ext in (".tf", ".yml", ".yaml", ".json"):
                 out["storan_awam"] += [f"{rel}:{line_of(text, m.start())}" for m in PUBLIC_BUCKET.finditer(text)]
@@ -220,11 +286,15 @@ def scan(root, history=False):
             in_route_dir = bool(ROUTE_DIR.search(rel))
             if AI_CALL.search(text):
                 ai_files.append(rel)
-                if AI_HOST.search(text) and ext in FRONT_EXT and not in_route_dir:
+                if (AI_HOST.search(text) and ext in FRONT_EXT and not in_route_dir) or "dangerouslyAllowBrowser" in text:
                     out["ai_di_front_end"].append(rel)
             if ext in CODE_EXT and not TEST_FILE.search(name):
-                is_endpoint = (in_route_dir and HANDLER_IN_ROUTE_DIR.search(text)) or HANDLER_ANYWHERE.search(text)
-                if is_endpoint:
+                if global_auth(text) or (name in GLOBAL_AUTH_FILES and AUTH.search(text)):
+                    out["auth_global"].append(rel)
+                is_endpoint = ((in_route_dir and HANDLER_IN_ROUTE_DIR.search(text)) or HANDLER_ANYWHERE.search(text)
+                               or (SVELTEKIT_SERVER.match(name) and "export" in text)
+                               or (ext == ".py" and (DJANGO_FILE.match(name) or "/views/" in rel) and DJANGO_VIEW.search(text)))
+                if is_endpoint and (ext not in FRONT_EXT or in_route_dir):
                     out["endpoint"] += 1
                     if not AUTH.search(text):
                         out["endpoint_tanpa_auth"].append(rel)
@@ -245,7 +315,8 @@ def scan(root, history=False):
 
 def certain(r):
     """Dapatan yang cukup pasti untuk menggagalkan CI."""
-    return r["rahsia"] + r["env_dijejak"] + r["sejarah"] + r["tanpa_rls"] + r["storan_awam"] + r["ai_di_front_end"]
+    rls = r["tanpa_rls"] if (r["rls_berkaitan"] or r["db_hos"]) else []
+    return r["rahsia"] + r["env_dijejak"] + r["sejarah"] + rls + r["storan_awam"] + r["ai_di_front_end"]
 
 
 def cell(items):
@@ -260,14 +331,21 @@ def report(r):
         rows.append(f"| {title} | {'Perlu semak' if found else empty_status} | {cell(found) if found else empty} |")
 
     db = r["tanpa_rls"] + r["polisi_terbuka"]
-    if r["ada_sql"] or db:
-        row("1. Database terbuka", db, "setiap jadual dalam fail SQL ada RLS; sahkan polisinya")
+    if r["tanpa_rls"] and not r["polisi_terbuka"] and not (r["rls_berkaitan"] or r["db_hos"]):
+        row("1. Database terbuka", [], f"{len(r['tanpa_rls'])} jadual SQL tanpa RLS (" + cell(r["tanpa_rls"])
+            + "): hanya berisiko jika database boleh diakses terus dari klien (Supabase/PostgREST)", "Semak manual")
+    elif r["ada_sql"] or r["ada_rules"] or db:
+        row("1. Database terbuka", db, "tiada jadual tanpa RLS atau peraturan terbuka dalam fail SQL/rules; sahkan syarat polisinya")
     elif r["db_hos"]:
         row("1. Database terbuka", [], "guna database hos tapi tiada SQL/rules dalam repo: semak RLS di dashboard", "Semak manual")
     else:
         row("1. Database terbuka", [], "tiada database dikesan dalam repo")
     row("2. Storan fail awam", r["storan_awam"], "tiada bucket awam dalam kod; tetapan dashboard tak dapat dilihat")
-    if r["endpoint_tanpa_auth"]:
+    if r["endpoint_tanpa_auth"] and r["auth_global"]:
+        row("3. Login boleh dilangkau", [], f"{len(r['endpoint_tanpa_auth'])} endpoint tiada auth dalam failnya sendiri ("
+            + cell(r["endpoint_tanpa_auth"]) + "), tapi ada auth global di " + cell(r["auth_global"])
+            + ": sahkan ia meliputi semua route", "Semak manual")
+    elif r["endpoint_tanpa_auth"]:
         row("3. Login boleh dilangkau", [f"{p} (tiada semakan auth kelihatan)" for p in r["endpoint_tanpa_auth"]], "")
     elif r["endpoint"]:
         row("3. Login boleh dilangkau", [], f"{r['endpoint']} endpoint ada kata kunci auth: sahkan ia benar-benar menyemak sesi dan pemilikan", "Semak manual")
@@ -276,7 +354,8 @@ def report(r):
     secrets = (r["rahsia"] + [f"{p} (fail .env dijejak git)" for p in r["env_dijejak"]] + r["sejarah"]
                + [f"{p} (panggilan AI terus dari front end)" for p in r["ai_di_front_end"]] + r["mungkin_rahsia"])
     hist = "sejarah git bersih" if r["sejarah_diimbas"] else "sejarah git tak diimbas (guna --sejarah)"
-    row("4. Kunci rahsia terdedah", secrets, f"tiada corak kunci dikenali; {hist}")
+    local = f"; {r['tempatan_diabaikan']} fail tempatan di-gitignore tak dikira" if r["tempatan_diabaikan"] else ""
+    row("4. Kunci rahsia terdedah", secrets, f"tiada corak kunci dikenali; {hist}{local}")
     row("5. Tiada had kadar (AI)", r["ai_tanpa_had"], "tiada panggilan AI tanpa had kadar dikesan")
     return "\n".join(["| Lubang | Status | Bukti |", "|---|---|---|"] + rows + [
         "", "Heuristik: \"Tiada tanda\" bukan bukti selamat. Buka setiap bukti dan sahkan."])

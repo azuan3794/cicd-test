@@ -95,5 +95,36 @@ class KesanYangAda(unittest.TestCase):
         self.assertIn("| Unit test | Separa |", semak.report(r))
 
 
+
+class ArahanCI(unittest.TestCase):
+    JALAN = [
+        "npm test", "npm run test:unit -- --coverage", "yarn test --ci", "pnpm --filter web test", "pnpm -r test",
+        "yarn workspace api test", "yarn workspaces foreach -A run test", "bun test", "npx vitest run", "pnpm test:e2e",
+        "python -m pytest -q", "poetry run pytest", "uv run pytest tests/", "docker compose run app pytest",
+        "bundle exec rspec", "vendor/bin/phpunit", "./vendor/bin/pest", "go test ./... -race", "cargo test --workspace",
+        "cargo nextest run", "mvn -B verify", "./mvnw test", "gradle check", "php artisan test", "make test",
+        "npx playwright test --project=chromium", "node scripts/simulate.mjs", "tox -e py312", "sh 'npm test'",
+        "python3 -m unittest discover -s tests -v", "yarn e2e", "xvfb-run npm test", "CI=true npm test",
+        "      - run: npm test", "    script: [\"npm test\"]", "        uses: cypress-io/github-action@v6",
+    ]
+    TIDAK = [
+        "npm ci", "npm run build", "npm run lint", "npm run typecheck", "npm run deploy", "pip install pytest",
+        "npm install -D vitest", "yarn add --dev jest", "poetry add --group dev pytest", "npx playwright install --with-deps",
+        "mvn -B package -DskipTests", "./gradlew build -x test", "gradle assemble", "python manage.py migrate",
+        "docker build -t test .", "aws s3 sync dist s3://my-test-bucket", "pnpm install --frozen-lockfile",
+        "git push origin test", "npm publish --tag test", "npm run build --mode test", "yarn deploy:test",
+        "      - name: Run tests", "      - name: pytest", "  test:", "npx prettier --check test/",
+        "pnpm install --filter ./packages/test-utils", "echo done",
+    ]
+
+    def test_arahan_yang_menjalankan_test(self):
+        for cmd in self.JALAN:
+            self.assertTrue(semak.runs_tests(cmd), cmd)
+
+    def test_arahan_yang_tidak(self):
+        for cmd in self.TIDAK:
+            self.assertFalse(semak.runs_tests(cmd), cmd)
+
+
 if __name__ == "__main__":
     unittest.main()

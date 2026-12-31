@@ -100,9 +100,9 @@ Baca statusnya begini:
 
 Kemudian sahkan kelima-limanya sendiri, termasuk yang "Tiada tanda":
 
-1. **Database terbuka.** Row-level security (RLS) hidup pada setiap jadual, dan polisi hadkan baris kepada pemiliknya. `using (true)` pada data peribadi sama seperti tiada RLS. Untuk Firebase, tiada `allow ...: if true` pada data pengguna.
+1. **Database terbuka.** Row-level security (RLS) hidup pada setiap jadual, dan polisi hadkan baris kepada pemiliknya. RLS hanya berkaitan bila database boleh diakses terus dari klien (Supabase, PostgREST); untuk SQLite atau MySQL di belakang server sendiri, yang penting ialah semakan di server (lubang 3). `using (true)` pada data peribadi sama seperti tiada RLS. Untuk Firebase, tiada `allow ...: if true` pada data pengguna.
 2. **Storan fail awam.** Bucket fail pengguna mesti private; beri pautan bertandatangan yang tamat tempoh.
-3. **Login boleh dilangkau.** Semakan di browser sahaja boleh dipintas. Buka setiap endpoint atau server function dan pastikan sesi serta pemilikan data disemak di server pada setiap request. Pengimbas cuma cari kata kunci auth: endpoint yang ada kata kunci tu masih boleh salah, dan endpoint yang tiada mungkin dilindungi middleware atau memang awam (webhook, health check).
+3. **Login boleh dilangkau.** Semakan di browser sahaja boleh dipintas. Buka setiap endpoint atau server function dan pastikan sesi serta pemilikan data disemak di server pada setiap request. Bila pengimbas kata ada "auth global", buka fail tu dan pastikan middleware itu benar-benar dipasang sebelum semua route yang perlu dilindungi. Pengimbas cuma cari kata kunci auth: endpoint yang ada kata kunci tu masih boleh salah, dan endpoint yang tiada mungkin dilindungi middleware atau memang awam (webhook, health check).
 4. **Kunci rahsia terdedah.** Apa-apa dalam front end boleh disalin. Rahsia hanya di server. Kalau kunci pernah masuk repo atau sejarah git, **tukar (rotate) kunci tu**; buang dari kod tak cukup. "Mungkin rahsia" dan kunci dalam folder test selalunya data contoh, tapi tengok dulu.
 5. **Tiada had kadar.** Hadkan request setiap pengguna (dan IP) pada endpoint mahal seperti AI, serta tetapkan had perbelanjaan di akaun penyedia.
 

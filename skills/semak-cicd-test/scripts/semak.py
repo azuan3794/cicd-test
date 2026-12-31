@@ -12,7 +12,8 @@ import sys
 SKIP_DIRS = {".git", "node_modules", "dist", "build", "out", "vendor", ".venv", "venv",
              "__pycache__", ".next", ".nuxt", "target", "coverage", ".cache", "sim-report"}
 CODE_EXT = {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".py", ".go", ".rs", ".rb", ".php",
-            ".java", ".kt", ".cs", ".swift", ".sh", ".dart", ".vue", ".svelte"}
+            ".java", ".kt", ".cs", ".swift", ".sh", ".dart", ".vue", ".svelte", ".ex", ".exs",
+            ".scala", ".groovy", ".c", ".cc", ".cpp", ".hs", ".clj", ".ml", ".lua", ".jl", ".zig", ".erl", ".bats"}
 MANIFESTS = {"package.json", "pyproject.toml", "requirements.txt", "requirements-dev.txt",
              "Pipfile", "go.mod", "Cargo.toml", "Gemfile", "composer.json", "pom.xml",
              "build.gradle", "build.gradle.kts", "Makefile", "tox.ini", "pubspec.yaml"}
@@ -33,19 +34,58 @@ CI_FILES = [
 DEPLOY_FILES = {"netlify.toml": "Netlify", "vercel.json": "Vercel", "render.yaml": "Render",
                 "fly.toml": "Fly.io", "Procfile": "Heroku", "firebase.json": "Firebase",
                 "wrangler.toml": "Cloudflare"}
-CI_RUNS_TESTS = re.compile(
-    r"\b(npm (run )?test|npm run (e2e|simulate|check)|yarn test|pnpm (run )?test|bun test|"
-    r"pytest|unittest|vitest|jest|mocha|playwright|cypress|go test|cargo test|phpunit|rspec|"
-    r"gradlew? test|mvn (test|verify)|dotnet test|flutter test|tox|make (test|check)|"
-    r"simulate\.(m?js|ts|py))\b", re.I)
+# Arahan yang menjalankan test. Dinilai satu arahan pada satu masa (lihat runs_tests).
+_END = r"""(?=$|[\s"'\])}])"""
+# Antara pengurus pakej dan `test` hanya boleh ada kata penghubung yang dikenali, supaya
+# `npm publish --tag test` atau `npm run build --mode test` tak dikira.
+_PM_MID = (r"(?:\s+(?:run|run-script|workspaces|workspace\s+\S+|foreach(?:\s+-\S+)*|-r|--recursive|-ws|--workspaces|"
+           r"--workspace[= ]\S+|-w\s+\S+|--filter[= ]\S+|-F\s+\S+|--silent|-s|--if-present|--parallel|--stream|--color))*")
+PM_TEST = re.compile(r"\b(?:npm|pnpm|yarn|bun)\b" + _PM_MID + r"\s+(?:test|t|e2e|simulate)(?::[\w:-]+)?" + _END)
+RUNNER_TEST = re.compile(
+    r"\b(?:npx|bunx|dlx|exec)\s+(?:--?\S+\s+)*(?:vitest|jest|mocha|ava|karma|lhci)\b|"
+    r"\bplaywright\s+test\b|\bcypress\s+run\b|cypress-io/github-action|"
+    r"\b(?:turbo|nx|lerna)\b(?:\s+\S+)*?\s+(?:test|e2e)(?::[\w:-]+)?" + _END)
+TOOL_TEST = re.compile(r"""(?:^|[\s/"'\[])(?:pytest|py\.test|vitest|jest|mocha|phpunit|pest|rspec|behave|karma|nox|tox|lhci|ctest)""" + _END)
+LANG_TEST = re.compile(
+    r"\b(?:go|cargo|dotnet|flutter|dart|deno|mix|swift|sbt|lein|stack|cabal|hatch|bun)\s+(?:run\s+)?(?:test|nextest)\b|"
+    r"\bzig\s+build\s+test\b|-m\s+unittest\b|\bmanage\.py\s+test\b|\b(?:rails|rake|artisan)\s+(?:test|spec)\b|"
+    r"\bcomposer\s+(?:run(?:-script)?\s+)?test\b|\bmake\s+(?:test|check)\b|\bk6\s+run\b|\bxcodebuild\b.*\btest\b|"
+    r"\bsimulate\.(?:m?js|ts|py)\b|\bnode\s+--test\b", re.I)
+JVM_TEST = re.compile(r"\bmvnw?\b.*\b(?:test|verify|install|package)\b|\bgradlew?\b.*\b(?:test|check|build)\b")
+JVM_SKIP = re.compile(r"-DskipTests|-Dmaven\.test\.skip|-x\s+test\b|--exclude-task\s+test\b")
+INSTALLING = re.compile(r"\b(?:install|add|remove|uninstall|pip3?|create|init)\b|\bnpm\s+(?:i|ci)\b")
+
+
+def runs_tests(text):
+    """Benar kalau mana-mana arahan dalam fail CI benar-benar menjalankan test (bukan sekadar memasang tool)."""
+    for line in text.splitlines():
+        line = re.sub(r"\s#.*$", "", line)
+        if re.match(r"\s*-?\s*name\s*:", line):
+            continue  # nama langkah, bukan arahan
+        for cmd in re.split(r"&&|\|\||;|\|", line):
+            if RUNNER_TEST.search(cmd) or LANG_TEST.search(cmd):
+                return True
+            if JVM_TEST.search(cmd) and not JVM_SKIP.search(cmd):
+                return True
+            if PM_TEST.search(cmd):
+                return True
+            if TOOL_TEST.search(cmd) and not INSTALLING.search(cmd):
+                return True
+    return False
+
 
 # Nama fail yang memang nama test.
-UNIT_NAME = re.compile(r"(\.(test|spec)\.[a-z]+$|^test_.+\.py$|_test\.(py|go|rb|dart)$|_spec\.rb$|Tests?\.(java|kt|cs)$)")
+UNIT_NAME = re.compile(r"(\.(test|spec|cy)\.[a-z]+$|^test_.+\.py$|^tests?\.py$|_spec\.rb$|Spec\.(scala|groovy|kt|hs)$|"
+                       r"_test\.(py|go|rb|dart|ts|tsx|js|mjs|exs|rs|c|cc|cpp)$|Tests?\.(java|kt|cs|swift|php|scala|groovy)$)")
+E2E_NAME = re.compile(r"\.cy\.[a-z]+$")
+# Test yang ditulis dalam fail sumber itu sendiri (Rust).
+INLINE_TEST = re.compile(r"#\[(?:cfg\(test\)|test|tokio::test)\]")
 # Folder (segmen penuh dalam path) yang menandakan jenis test. Nama fail biasa seperti
 # performance.ts atau simulate-physics.ts sengaja TIDAK dikira.
 UNIT_DIRS = {"test", "tests", "__tests__"}
 INTEG_DIRS = {"integration", "integration-tests", "integration_tests", "integ"}
-E2E_DIRS = {"e2e", "end-to-end", "cypress", "playwright", "e2e-tests", "smoke"}
+E2E_DIRS = {"e2e", "end-to-end", "cypress", "playwright", "e2e-tests", "smoke", "integration_test",
+            "androidtest", "uitests", "maestro", ".maestro"}
 PERF_DIRS = {"perf", "bench", "benches", "benchmark", "benchmarks", "load-test", "load-tests",
              "loadtest", "loadtests", "k6"}
 INTEG_WORD = re.compile(r"(integration|integ)", re.I)
@@ -110,7 +150,7 @@ def scan(root):
                 is_ci = True
                 add(ci, f"{rel} ({label})")
                 text = read(full)
-                if CI_RUNS_TESTS.search(text):
+                if runs_tests(text):
                     auto = label != "GitHub Actions" or gh_auto_trigger(text)
                     add(ci_tests if auto else ci_manual, rel)
         if rel in DEPLOY_FILES:
@@ -127,7 +167,7 @@ def scan(root):
         segs = {p.lower() for p in rel.split("/")[:-1]}
         test_named = bool(UNIT_NAME.search(name))
         in_integ = bool(segs & INTEG_DIRS) or (test_named and bool(INTEG_WORD.search(name)))
-        in_e2e = bool(segs & E2E_DIRS) or (test_named and bool(E2E_WORD.search(name)))
+        in_e2e = bool(segs & E2E_DIRS) or (test_named and bool(E2E_WORD.search(name))) or bool(E2E_NAME.search(name))
         in_perf = bool(segs & PERF_DIRS) or (test_named and bool(PERF_WORD.search(name)))
         if is_code:
             if in_integ or INTEG_DEPS.search(text):
@@ -136,7 +176,8 @@ def scan(root):
                 add(ev["e2e"], rel)
             if in_perf or PERF_CODE.search(text):
                 add(ev["perf"], rel)
-            if (test_named or segs & UNIT_DIRS) and not (in_integ or in_e2e or in_perf):
+            inline = ext == ".rs" and bool(INLINE_TEST.search(text))
+            if (test_named or segs & UNIT_DIRS or inline) and not (in_integ or in_e2e or in_perf):
                 add(ev["unit"], rel)
         if is_manifest:
             for key, pat in (("unit", UNIT_DEPS), ("integration", INTEG_DEPS), ("e2e", E2E_CODE), ("perf", PERF_CODE)):
@@ -162,6 +203,9 @@ def report(r):
                      + ", ".join(r["ci_manual_only"])))
     elif not r["ci_runs_tests"]:
         rows.append(("CI/CD pipeline", "Separa", "pipeline wujud tapi tak nampak arahan test: " + ", ".join(r["ci"])))
+    elif not any("(sebut " not in x for k in ("unit", "integration", "e2e", "perf") for x in r[k]):
+        rows.append(("CI/CD pipeline", "Separa", "ada arahan test dalam " + ", ".join(r["ci_runs_tests"])
+                     + " tapi tiada fail test dijumpai dalam repo"))
     else:
         rows.append(("CI/CD pipeline", "Ada", "jalankan test: " + ", ".join(r["ci_runs_tests"])))
     for key, label in (("unit", "Unit test"), ("integration", "Integration test"),

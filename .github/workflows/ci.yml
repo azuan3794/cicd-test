@@ -20,5 +20,7 @@ jobs:
           python-version: "3.12"
       - name: Run scanner tests
         run: python3 -m unittest discover -s tests -v
+      - name: Simulator (fake repos with known answers)
+        run: python3 tests/simulate.py
       - name: Security scan of this repo (files and git history)
         run: python3 skills/semak-cicd-test/scripts/keselamatan.py . --sejarah --strict
