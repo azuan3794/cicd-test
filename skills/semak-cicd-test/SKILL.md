@@ -1,6 +1,6 @@
 ---
 name: semak-cicd-test
-description: Semak sama ada sesebuah repo ada CI/CD pipeline dan test (unit, integration, end-to-end, performance), kemudian laporkan jurang dan langkah seterusnya. Guna bila user tanya "repo aku ada CI/CD tak", "ada test tak", "semak test coverage", "repo ni production-ready tak", atau minta audit kualiti/kesediaan release sesebuah codebase.
+description: Semak sama ada sesebuah repo ada CI/CD pipeline dan test (unit, integration, end-to-end, performance), kemudian laporkan jurang dan langkah seterusnya. Turut menyemak lima lubang keselamatan (database terbuka, storan awam, login boleh dilangkau, kunci rahsia terdedah, tiada had kadar). Guna bila user tanya "app aku selamat tak", "repo aku ada CI/CD tak", "ada test tak", "semak test coverage", "repo ni production-ready tak", atau minta audit kualiti/kesediaan release sesebuah codebase.
 ---
 
 # Semak CI/CD dan test
@@ -78,6 +78,24 @@ keutamaan. Urutan lalai keutamaan:
 5. Had prestasi yang menggagalkan build.
 
 Tawarkan untuk buat langkah pertama, tapi jangan ubah repo sebelum user setuju.
+
+## Semakan keselamatan (sebelum ship)
+
+Test yang lulus tak bermaksud app selamat. Jalankan juga:
+
+```bash
+python3 <folder skill ni>/scripts/keselamatan.py <path repo>
+```
+
+Kemudian sahkan setiap satu, termasuk yang "Tiada tanda":
+
+1. **Database terbuka.** Row-level security (RLS) hidup pada setiap jadual, dan polisi hadkan baris kepada pemiliknya. `using (true)` pada data peribadi sama seperti tiada RLS.
+2. **Storan fail awam.** Bucket fail pengguna mesti private; beri pautan bertandatangan yang tamat tempoh.
+3. **Login boleh dilangkau.** Semakan di browser sahaja boleh dipintas. Buka setiap endpoint atau server function dan pastikan sesi serta pemilikan data disemak di server pada setiap request.
+4. **Kunci rahsia terdedah.** Apa-apa dalam front end boleh disalin. Rahsia hanya di server. Kalau kunci pernah masuk repo, **tukar (rotate) kunci tu**; buang dari kod tak cukup.
+5. **Tiada had kadar.** Hadkan request setiap pengguna (dan IP) pada endpoint mahal seperti AI, serta tetapkan had perbelanjaan di akaun penyedia.
+
+RLS, bucket dan had perbelanjaan selalunya ditetapkan di dashboard, bukan dalam repo. Kalau tak boleh disahkan dari repo, cakap begitu dan minta user semak. Kalau app tak ada database, login atau upload, tandakan "Tak berkaitan". Jangan sekali-kali cetak nilai rahsia; sebut fail dan baris sahaja. Jangan uji endpoint production tanpa kebenaran user.
 
 ## Nota
 

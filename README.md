@@ -12,6 +12,8 @@ Skill untuk Claude: semak sama ada sesebuah repo ada CI/CD pipeline dan test, ik
 
 Claude akan imbas repo, sahkan dapatan, kemudian beri jadual status, jurang paling berisiko dan langkah seterusnya.
 
+Skill ni turut menyemak lima lubang keselamatan: database terbuka, storan fail awam, login boleh dilangkau, kunci rahsia terdedah dan tiada had kadar.
+
 ## Pasang (Claude Code)
 
 ```
@@ -28,6 +30,10 @@ Tak perlukan Claude, cuma Python 3:
 ```bash
 python3 skills/semak-cicd-test/scripts/semak.py /path/ke/repo
 python3 skills/semak-cicd-test/scripts/semak.py /path/ke/repo --json
+```
+
+```bash
+python3 skills/semak-cicd-test/scripts/keselamatan.py /path/ke/repo
 ```
 
 Pengimbas baca fail sahaja. Dapatannya heuristik (nama fail dan kata kunci), jadi buka bukti yang disenaraikan untuk sahkan.
