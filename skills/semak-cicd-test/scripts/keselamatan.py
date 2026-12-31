@@ -127,6 +127,10 @@ def global_auth(text):
     return False
 
 
+def is_test_path(rel):
+    return bool(TEST_DIRS & {p.lower() for p in rel.split("/")[:-1]}) or bool(TEST_FILE.search(os.path.basename(rel)))
+
+
 def table(name):
     return name.replace('"', "").lower()
 
@@ -201,7 +205,8 @@ def scan_history(root):
             commit = line[7:]
         elif line.startswith("+++ "):
             path = line[6:] if line.startswith("+++ b/") else line[4:]
-        elif line.startswith("+") and os.path.basename(path) not in SKIP_FILES and not path.endswith(SELF_PATH):
+        elif (line.startswith("+") and os.path.basename(path) not in SKIP_FILES and not path.endswith(SELF_PATH)
+              and not is_test_path(path)):  # sama seperti imbasan fail: data ujian bukan dapatan pasti
             for _, label, sure in find_secrets(line):
                 item = f"commit {commit} {path} ({label})"
                 if sure and item not in found:
@@ -230,7 +235,7 @@ def scan(root, history=False):
                 continue
             rel = os.path.relpath(full, root).replace(os.sep, "/")
             ext = os.path.splitext(name)[1].lower()
-            in_test = bool(TEST_DIRS & {p.lower() for p in rel.split("/")[:-1]}) or bool(TEST_FILE.search(name))
+            in_test = is_test_path(rel)
             found = find_secrets(text)
             if rel in local_only or rel.startswith(ignored_dirs or ("\0",)):
                 out["tempatan_diabaikan"] += bool(found)

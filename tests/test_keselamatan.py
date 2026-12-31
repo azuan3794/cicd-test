@@ -206,6 +206,14 @@ class GitDanCli(unittest.TestCase):
         self.assertIn("src/a.ts (Stripe secret key)", r["sejarah"][0])
         self.assertNotIn(secret, k.report(r))
 
+    def test_sejarah_abaikan_data_ujian(self):
+        write(self.root, {"tests/fixtures/key.txt": fake("sk_" + "live_", 24), "src/a.ts": "export {}"})
+        self.git("add", "-A")
+        self.git("commit", "-qm", "one")
+        r = k.scan(self.root, history=True)
+        self.assertEqual(r["sejarah"], [])
+        self.assertEqual(k.certain(r), [])
+
     def test_kod_keluar(self):
         self.assertEqual(self.cli(self.root, "--strict").returncode, 0)
         write(self.root, {"src/a.ts": f'const k = "{fake("sk_" + "live_", 24)}";'})
