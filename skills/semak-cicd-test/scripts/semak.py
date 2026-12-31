@@ -17,6 +17,7 @@ MANIFESTS = {"package.json", "pyproject.toml", "requirements.txt", "requirements
              "Pipfile", "go.mod", "Cargo.toml", "Gemfile", "composer.json", "pom.xml",
              "build.gradle", "build.gradle.kts", "Makefile", "tox.ini", "pubspec.yaml"}
 MAX_BYTES = 400_000
+SELF = os.path.realpath(__file__)
 
 CI_FILES = [
     (re.compile(r"^\.github/workflows/[^/]+\.ya?ml$"), "GitHub Actions"),
@@ -36,19 +37,29 @@ CI_RUNS_TESTS = re.compile(
     r"\b(npm (run )?test|npm run (e2e|simulate|check)|yarn test|pnpm (run )?test|bun test|"
     r"pytest|vitest|jest|mocha|playwright|cypress|go test|cargo test|phpunit|rspec|"
     r"gradlew? test|mvn (test|verify)|dotnet test|flutter test|tox|make (test|check)|"
-    r"simulate\.(m?js|ts|py))", re.I)
+    r"simulate\.(m?js|ts|py))\b", re.I)
 
-UNIT_NAME = re.compile(r"(\.(test|spec)\.[a-z]+$|^test_.+\.py$|_test\.(py|go|rb|dart)$|Tests?\.(java|kt|cs)$)")
-UNIT_DIR = re.compile(r"(^|/)(tests?|__tests__|spec)(/|$)")
+# Nama fail yang memang nama test.
+UNIT_NAME = re.compile(r"(\.(test|spec)\.[a-z]+$|^test_.+\.py$|_test\.(py|go|rb|dart)$|_spec\.rb$|Tests?\.(java|kt|cs)$)")
+# Folder (segmen penuh dalam path) yang menandakan jenis test. Nama fail biasa seperti
+# performance.ts atau simulate-physics.ts sengaja TIDAK dikira.
+UNIT_DIRS = {"test", "tests", "__tests__"}
+INTEG_DIRS = {"integration", "integration-tests", "integration_tests", "integ"}
+E2E_DIRS = {"e2e", "end-to-end", "cypress", "playwright", "e2e-tests", "smoke"}
+PERF_DIRS = {"perf", "bench", "benches", "benchmark", "benchmarks", "load-test", "load-tests",
+             "loadtest", "loadtests", "k6"}
+INTEG_WORD = re.compile(r"(integration|integ)", re.I)
+E2E_WORD = re.compile(r"(e2e|end-to-end|smoke)", re.I)
+PERF_WORD = re.compile(r"(perf|performance|bench|benchmark|load)", re.I)
+PERF_FILE = re.compile(r"^(\.?lighthouserc(\.[a-z]+)?|\.size-limit(\.[a-z]+)?|k6\.[a-z]+)$", re.I)
 UNIT_DEPS = re.compile(r"\b(vitest|jest|mocha|ava|jasmine|pytest|unittest|phpunit|rspec|junit|xunit|nunit)\b", re.I)
-INTEG = re.compile(r"(^|[/_.\-])(integration|integ|contract)([/_.\-]|$)", re.I)
-INTEG_DEPS = re.compile(r"\b(supertest|testcontainers|msw|pact|httpx\.AsyncClient|TestClient|WebApplicationFactory)\b")
-E2E_PATH = re.compile(r"(^|[/_.\-])(e2e|end-to-end|cypress|playwright|simulate|smoke)([/_.\-]|$)", re.I)
-E2E_CODE = re.compile(r"""(@playwright/test|["']playwright["']|from playwright|["']cypress["']|cy\.visit\(|"""
-                      r"""["']puppeteer["']|selenium|webdriver|testcafe|["']detox["']|maestro)""", re.I)
-PERF_PATH = re.compile(r"(^|[/_.\-])(perf|performance|bench|benchmarks?|load-?test|lighthouserc|k6)([/_.\-]|$)", re.I)
-PERF_CODE = re.compile(r"(lighthouse|@lhci|\bk6\b|artillery|autocannon|locust|pytest-benchmark|"
-                       r"size-limit|bundlesize|web-vitals|testing\.B\b|criterion)", re.I)
+INTEG_DEPS = re.compile(r"\b(supertest|testcontainers|msw|pact|TestClient|WebApplicationFactory)\b")
+# Import/penggunaan tool pemacu pelayar atau peranti.
+E2E_CODE = re.compile(r"""(@playwright/test|["']playwright["']|\bfrom playwright\b|\bimport playwright\b|"""
+                      r"""["']cypress["']|\bcy\.visit\(|["']puppeteer["']|\bselenium\b|\bwebdriverio\b|"""
+                      r"""\btestcafe\b|["']detox["'])""", re.I)
+PERF_CODE = re.compile(r"""(["']k6(/[a-z]+)?["']|\blighthouse\b|@lhci|\bartillery\b|\bautocannon\b|"""
+                       r"""\blocust\b|pytest[-_]benchmark|size-limit|\bbundlesize\b|\btesting\.B\b|\bcriterion\b)""", re.I)
 
 
 def walk(root):
@@ -80,6 +91,10 @@ def scan(root):
     code_files = 0
     for rel, full in walk(root):
         name = os.path.basename(rel)
+        if os.path.realpath(full) == SELF:
+            continue  # skrip ini sendiri penuh kata kunci; jangan kira
+        if PERF_FILE.match(name):
+            add(ev["perf"], rel)
         ext = os.path.splitext(name)[1].lower()
         is_ci = False
         for pat, label in CI_FILES:
@@ -99,20 +114,20 @@ def scan(root):
         if not (is_code or is_manifest):
             continue
         text = read(full)
-        in_integ = bool(INTEG.search(rel))
-        in_e2e = bool(E2E_PATH.search(rel))
-        in_perf = bool(PERF_PATH.search(rel))
+        segs = {p.lower() for p in rel.split("/")[:-1]}
+        test_named = bool(UNIT_NAME.search(name))
+        in_integ = bool(segs & INTEG_DIRS) or (test_named and bool(INTEG_WORD.search(name)))
+        in_e2e = bool(segs & E2E_DIRS) or (test_named and bool(E2E_WORD.search(name)))
+        in_perf = bool(segs & PERF_DIRS) or (test_named and bool(PERF_WORD.search(name)))
         if is_code:
-            if in_integ:
+            if in_integ or INTEG_DEPS.search(text):
                 add(ev["integration"], rel)
             if in_e2e or E2E_CODE.search(text):
                 add(ev["e2e"], rel)
-            if in_perf:
+            if in_perf or PERF_CODE.search(text):
                 add(ev["perf"], rel)
-            if (UNIT_NAME.search(name) or UNIT_DIR.search(rel)) and not (in_integ or in_e2e or in_perf):
+            if (test_named or segs & UNIT_DIRS) and not (in_integ or in_e2e or in_perf):
                 add(ev["unit"], rel)
-            if INTEG_DEPS.search(text):
-                add(ev["integration"], rel)
         if is_manifest:
             for key, pat in (("unit", UNIT_DEPS), ("integration", INTEG_DEPS), ("e2e", E2E_CODE), ("perf", PERF_CODE)):
                 m = pat.search(text)
